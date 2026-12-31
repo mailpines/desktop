@@ -47,7 +47,9 @@ import { EmailBody } from "./components/EmailBody";
 import { LoginView } from "./components/LoginView";
 import { Titlebar } from "./components/Titlebar";
 import { UnlockModal } from "./components/UnlockModal";
+import { UpdateBanner } from "./components/UpdateBanner";
 import { DrawerTab, WorkspaceDrawer } from "./components/WorkspaceDrawer";
+import { playSunDrop } from "./sound";
 import type {
   ComposeDraft,
   FolderRole,
@@ -55,6 +57,8 @@ import type {
   MailFolder,
   MailMessage,
   ToastItem,
+  UpdateInfo,
+  UpdateProgress,
   WorkspaceState,
 } from "./types";
 
@@ -81,8 +85,10 @@ export default function App() {
   const [messages, setMessages] = useState<MailMessage[]>([]);
   const [selectedMsg, setSelectedMsg] = useState<MailMessage | null>(null);
   const [loadingMsg, setLoadingMsg] = useState(false);
-  const [syncing, setSyncing] = useState(false);
   const [sseMap, setSseMap] = useState<Record<string, boolean>>({});
+  const [availableUpdate, setAvailableUpdate] = useState<UpdateInfo | null>(null);
+  const [updateProgress, setUpdateProgress] = useState<UpdateProgress | null>(null);
+  const [updateError, setUpdateError] = useState("");
 
   // Filtering & search
   const [searchText, setSearchText] = useState("");
@@ -163,6 +169,31 @@ export default function App() {
   }, [refreshWorkspace]);
 
   // Hydrate instantly from SQLite cache, then sync live from server
+  const hydrateFromCache = useCallback(
+    async (mailboxKey: string, folder: FolderRole) => {
+      if (!unlocked.length) {
+        setMessages([]);
+        setFolders([]);
+        return;
+      }
+      try {
+        const cached = await api.getCachedMail(
+          mailboxKey === UNIFIED_KEY ? null : mailboxKey,
+          folder
+        );
+        setFolders(cached.folders);
+        setMessages(cached.messages);
+        const totalInboxUnread = cached.folders
+          .filter((f) => f.role === "inbox")
+          .reduce((sum, f) => sum + (f.unreadEmails || 0), 0);
+        void api.updateTrayUnread(totalInboxUnread);
+      } catch {
+        // Ignore cache miss on first launch
+      }
+    },
+    [unlocked]
+  );
+
   const syncMailboxFolder = useCallback(
     async (mailboxKey: string, folder: FolderRole, quiet = false) => {
       if (!unlocked.length) {
@@ -172,19 +203,9 @@ export default function App() {
       }
 
       // 1. Instant local SQLite hydration (<2ms)
-      try {
-        const cached = await api.getCachedMail(
-          mailboxKey === UNIFIED_KEY ? null : mailboxKey,
-          folder
-        );
-        setFolders(cached.folders);
-        setMessages(cached.messages);
-      } catch {
-        // Ignore cache miss on first launch
-      }
+      await hydrateFromCache(mailboxKey, folder);
 
       // 2. Fresh HTTP/2 JMAP sync in parallel
-      if (!quiet) setSyncing(true);
       try {
         const targets =
           mailboxKey === UNIFIED_KEY
@@ -198,27 +219,14 @@ export default function App() {
           targets.map((mb) => api.mailList(mb, folder, undefined, 0))
         );
 
-        const refreshed = await api.getCachedMail(
-          mailboxKey === UNIFIED_KEY ? null : mailboxKey,
-          folder
-        );
-        setFolders(refreshed.folders);
-        setMessages(refreshed.messages);
-
-        // Update native system tray unread tooltip
-        const totalInboxUnread = refreshed.folders
-          .filter((f) => f.role === "inbox")
-          .reduce((sum, f) => sum + (f.unreadEmails || 0), 0);
-        void api.updateTrayUnread(totalInboxUnread);
+        await hydrateFromCache(mailboxKey, folder);
       } catch (err) {
         if (!quiet) {
           pushToast("error", "Sync paused", parseApiError(err).message);
         }
-      } finally {
-        if (!quiet) setSyncing(false);
       }
     },
-    [unlocked, unlockedSet, pushToast]
+    [unlocked, unlockedSet, pushToast, hydrateFromCache]
   );
 
   useEffect(() => {
@@ -226,10 +234,18 @@ export default function App() {
     void syncMailboxFolder(activeMailbox, activeFolder);
   }, [workspace, activeMailbox, activeFolder, unlocked, syncMailboxFolder]);
 
-  // Listen to real-time Rust SSE push events and System Tray triggers
+  // Listen to zero-latency Rust SSE push events, auto-updater events, and System Tray triggers
   useEffect(() => {
-    const un1 = listen<{ mailbox: string }>("mail:changed", () => {
-      void syncMailboxFolder(activeMailbox, activeFolder, true);
+    const un1 = listen<{ mailbox: string }>("mail:synced", (ev) => {
+      // Rust already upserted fresh messages into SQLite — read in <1ms with zero extra HTTP call!
+      if (activeFolder === "inbox") {
+        void hydrateFromCache(activeMailbox, activeFolder);
+      } else if (
+        activeMailbox === UNIFIED_KEY ||
+        activeMailbox === ev.payload.mailbox
+      ) {
+        void syncMailboxFolder(activeMailbox, activeFolder, true);
+      }
     });
     const un2 = listen<{ mailbox: string; connected: boolean }>(
       "sse:status",
@@ -243,13 +259,41 @@ export default function App() {
     const un3 = listen("tray:compose", () => {
       openCompose();
     });
+    const un4 = listen<UpdateInfo>("app:update-available", (ev) => {
+      setAvailableUpdate(ev.payload);
+    });
+    const un5 = listen<UpdateProgress>("app:update-progress", (ev) => {
+      setUpdateProgress(ev.payload);
+    });
+    const un6 = listen<{ mailbox: string; from: string; subject: string }>(
+      "mail:new-incoming",
+      (ev) => {
+        playSunDrop();
+        if (document.hasFocus()) {
+          pushToast("info", ev.payload.from, ev.payload.subject);
+        }
+      }
+    );
+
+    // Silently refresh when the window regains focus (e.g. after PC sleep)
+    const onFocus = () => {
+      if (workspace && unlocked.length > 0) {
+        void syncMailboxFolder(activeMailbox, activeFolder, true);
+      }
+    };
+    window.addEventListener("focus", onFocus);
+
     return () => {
+      window.removeEventListener("focus", onFocus);
       un1.then((f) => f()).catch(() => {});
       un2.then((f) => f()).catch(() => {});
       un3.then((f) => f()).catch(() => {});
+      un4.then((f) => f()).catch(() => {});
+      un5.then((f) => f()).catch(() => {});
+      un6.then((f) => f()).catch(() => {});
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeMailbox, activeFolder, syncMailboxFolder, unlocked]);
+  }, [workspace, activeMailbox, activeFolder, hydrateFromCache, syncMailboxFolder, unlocked]);
 
   // Instant <5ms SQLite FTS5 search as user types
   useEffect(() => {
@@ -635,13 +679,41 @@ export default function App() {
       <Titlebar
         onOpenPalette={() => setPaletteOpen(true)}
         onOpenWorkspace={() => setDrawerTab("mailboxes")}
-        onRefresh={() => void syncMailboxFolder(activeMailbox, activeFolder)}
-        syncing={syncing}
         sseConnected={sseConnected}
         authenticated={Boolean(workspace)}
         closeToTray={true}
         workspaceName={workspace?.user?.name}
       />
+
+      <AnimatePresence>
+        {availableUpdate && (
+          <UpdateBanner
+            update={availableUpdate}
+            progress={updateProgress}
+            error={updateError}
+            onDismiss={() => setAvailableUpdate(null)}
+            onInstall={async () => {
+              setUpdateError("");
+              setUpdateProgress({
+                stage: "downloading",
+                pct: 3,
+                downloaded: 0,
+                total: availableUpdate.size,
+                version: availableUpdate.version,
+              });
+              try {
+                await api.installUpdate(
+                  availableUpdate.downloadUrl,
+                  availableUpdate.version
+                );
+              } catch (err) {
+                setUpdateProgress(null);
+                setUpdateError(parseApiError(err).message);
+              }
+            }}
+          />
+        )}
+      </AnimatePresence>
 
       {booting ? (
         <div className="boot-screen">

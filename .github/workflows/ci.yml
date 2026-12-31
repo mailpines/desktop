@@ -30,6 +30,9 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - run: npm ci
       - run: npm run build
-      - name: Cargo check
+      - name: Cargo check (desktop app)
         working-directory: src-tauri
+        run: cargo check
+      - name: Cargo check (animated installer)
+        working-directory: installer/src-tauri
         run: cargo check

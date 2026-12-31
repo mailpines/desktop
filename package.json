@@ -1,7 +1,7 @@
 {
   "name": "mailpines-desktop",
   "private": true,
-  "version": "0.1.1",
+  "version": "0.2.0",
   "description": "Fast, native cross-platform desktop email client for MailPines workspaces.",
   "type": "module",
   "scripts": {

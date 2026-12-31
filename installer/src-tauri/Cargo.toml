@@ -1,0 +1,18 @@
+[package]
+name = "mailpines-installer"
+version = "0.2.0"
+description = "Zero-click animated installer for MailPines Desktop"
+authors = ["MailPines"]
+license = "MIT"
+edition = "2021"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["full"] }
+reqwest = { version = "0.12", default-features = false, features = ["json", "gzip", "rustls-tls", "stream"] }
+futures-util = "0.3"

@@ -1,0 +1,409 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Installing MailPines</title>
+    <style>
+      @font-face {
+        font-family: Tight;
+        src: url(./tight.woff2) format("woff2");
+        font-weight: 100 900;
+        font-display: swap;
+      }
+      @font-face {
+        font-family: Brush;
+        src: url(./brush.woff2) format("woff2");
+        font-display: swap;
+      }
+      * {
+        box-sizing: border-box;
+        user-select: none;
+      }
+      html,
+      body {
+        margin: 0;
+        padding: 0;
+        width: 100%;
+        height: 100%;
+        overflow: hidden;
+        background: #0d0e12;
+        color: #f3f2ed;
+        font-family: Tight, system-ui, -apple-system, "Segoe UI", sans-serif;
+        -webkit-font-smoothing: antialiased;
+      }
+      .shell {
+        position: relative;
+        width: 100%;
+        height: 100%;
+        padding: 20px 28px 24px;
+        border: 1px solid #242834;
+        background:
+          radial-gradient(360px circle at 18% 12%, rgba(246, 212, 0, 0.16), transparent 62%),
+          radial-gradient(300px circle at 92% 94%, rgba(253, 101, 2, 0.15), transparent 60%),
+          linear-gradient(180deg, #12141a 0%, #0b0c0f 100%);
+        display: flex;
+        flex-direction: column;
+        justify-content: space-between;
+      }
+      .beam {
+        position: absolute;
+        left: 0;
+        right: 0;
+        top: 0;
+        height: 2px;
+        background: linear-gradient(
+          90deg,
+          transparent 0%,
+          #f6d400 45%,
+          #fd6502 58%,
+          transparent 100%
+        );
+        background-size: 200% 100%;
+        animation: beamSlide 3.6s ease-in-out infinite;
+      }
+      @keyframes beamSlide {
+        0% { background-position: 110% 0; }
+        50% { background-position: -10% 0; }
+        100% { background-position: 110% 0; }
+      }
+      .top {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+      }
+      .brand {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        font-weight: 900;
+        font-size: 14px;
+        letter-spacing: -0.04em;
+      }
+      .brand img {
+        width: 20px;
+        height: 20px;
+        border-radius: 6px;
+      }
+      .ver {
+        font-size: 11px;
+        font-weight: 700;
+        color: #9da1ae;
+        padding: 2px 8px;
+        border-radius: 99px;
+        background: rgba(255, 255, 255, 0.05);
+        border: 1px solid rgba(255, 255, 255, 0.08);
+      }
+      .close-btn {
+        width: 26px;
+        height: 26px;
+        border-radius: 99px;
+        border: none;
+        background: rgba(255, 255, 255, 0.05);
+        color: #9da1ae;
+        cursor: pointer;
+        display: grid;
+        place-items: center;
+        font-size: 14px;
+        transition: background 0.15s, color 0.15s;
+      }
+      .close-btn:hover {
+        background: #e11d48;
+        color: #fff;
+      }
+
+      .center {
+        display: flex;
+        align-items: center;
+        gap: 22px;
+      }
+      .orbit-wrap {
+        position: relative;
+        width: 82px;
+        height: 82px;
+        display: grid;
+        place-items: center;
+        flex: none;
+      }
+      .ring-outer {
+        position: absolute;
+        inset: 0;
+        border-radius: 50%;
+        border: 2px solid rgba(246, 212, 0, 0.15);
+        border-top-color: #f6d400;
+        border-right-color: #fd6502;
+        animation: spin 1.9s linear infinite;
+      }
+      .ring-inner {
+        position: absolute;
+        inset: 8px;
+        border-radius: 50%;
+        border: 1.5px dashed rgba(246, 212, 0, 0.35);
+        animation: spinRev 7s linear infinite;
+      }
+      .done .ring-outer {
+        border-color: #22c55e;
+        animation: none;
+        box-shadow: 0 0 24px rgba(34, 197, 94, 0.35);
+      }
+      @keyframes spin {
+        to { transform: rotate(360deg); }
+      }
+      @keyframes spinRev {
+        to { transform: rotate(-360deg); }
+      }
+      .emblem {
+        width: 48px;
+        height: 48px;
+        border-radius: 14px;
+        background: #f6d400;
+        display: grid;
+        place-items: center;
+        box-shadow: 0 10px 28px rgba(246, 212, 0, 0.28);
+        animation: float 2.8s ease-in-out infinite;
+        transition: transform 0.35s cubic-bezier(0.22, 1, 0.36, 1), background 0.25s;
+      }
+      .done .emblem {
+        background: #22c55e;
+        animation: popIn 0.4s cubic-bezier(0.22, 1, 0.36, 1);
+      }
+      @keyframes float {
+        0%, 100% { transform: translateY(0); }
+        50% { transform: translateY(-4px); }
+      }
+      @keyframes popIn {
+        0% { transform: scale(0.75); }
+        70% { transform: scale(1.1); }
+        100% { transform: scale(1); }
+      }
+      .emblem img {
+        width: 34px;
+        height: 34px;
+        border-radius: 8px;
+      }
+      .check-svg {
+        display: none;
+        width: 26px;
+        height: 26px;
+        color: #0b0c0f;
+      }
+      .done .emblem img {
+        display: none;
+      }
+      .done .check-svg {
+        display: block;
+      }
+
+      .copy h1 {
+        margin: 0;
+        font-size: 30px;
+        font-weight: 900;
+        letter-spacing: -0.04em;
+        line-height: 1.02;
+      }
+      .copy h1 em {
+        font-family: Brush, cursive;
+        font-weight: 400;
+        font-style: normal;
+        color: #f6d400;
+        font-size: 1.08em;
+      }
+      .copy p {
+        margin: 7px 0 0;
+        font-size: 13px;
+        color: #a1a5b2;
+        line-height: 1.45;
+      }
+
+      .progress-block {
+        display: flex;
+        flex-direction: column;
+        gap: 9px;
+      }
+      .progress-meta {
+        display: flex;
+        align-items: baseline;
+        justify-content: space-between;
+        font-size: 12px;
+      }
+      .stage-text {
+        color: #d7d9e0;
+        font-weight: 650;
+      }
+      .pct-text {
+        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+        font-weight: 800;
+        color: #f6d400;
+        font-size: 12.5px;
+      }
+      .track {
+        position: relative;
+        height: 9px;
+        border-radius: 99px;
+        background: #1d202b;
+        border: 1px solid #2a2e3c;
+        overflow: hidden;
+      }
+      .fill {
+        position: relative;
+        height: 100%;
+        width: 6%;
+        border-radius: 99px;
+        background: linear-gradient(90deg, #f6d400 0%, #fd6502 55%, #ffe138 100%);
+        background-size: 220% 100%;
+        animation: barShimmer 1.6s linear infinite;
+        transition: width 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+        box-shadow: 0 0 18px rgba(246, 212, 0, 0.45);
+      }
+      .done .fill {
+        background: linear-gradient(90deg, #22c55e, #4ade80);
+        box-shadow: 0 0 18px rgba(34, 197, 94, 0.5);
+      }
+      @keyframes barShimmer {
+        from { background-position: 220% 0; }
+        to { background-position: 0% 0; }
+      }
+      .sub-meta {
+        display: flex;
+        justify-content: space-between;
+        font-size: 11px;
+        color: #7c808f;
+      }
+      .error-box {
+        display: none;
+        padding: 10px 12px;
+        border-radius: 10px;
+        background: rgba(239, 68, 68, 0.14);
+        border: 1px solid rgba(239, 68, 68, 0.35);
+        color: #fca5a5;
+        font-size: 12px;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+      }
+      .error-box.show {
+        display: flex;
+      }
+      .retry-btn {
+        border: none;
+        border-radius: 99px;
+        padding: 5px 12px;
+        background: #f6d400;
+        color: #0d0d0d;
+        font-weight: 850;
+        font-size: 11.5px;
+        cursor: pointer;
+        flex: none;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="shell" id="shell" data-tauri-drag-region>
+      <div class="beam"></div>
+      <div class="top" data-tauri-drag-region>
+        <div class="brand" data-tauri-drag-region>
+          <img src="./logo-mark.png" alt="MailPines" />
+          <span>mailpines</span>
+          <span class="ver" id="ver">Setup</span>
+        </div>
+        <button class="close-btn" id="closeBtn" title="Cancel">✕</button>
+      </div>
+
+      <div class="center" data-tauri-drag-region>
+        <div class="orbit-wrap">
+          <div class="ring-outer"></div>
+          <div class="ring-inner"></div>
+          <div class="emblem">
+            <img src="./logo-mark.png" alt="" />
+            <svg class="check-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+              <polyline points="20 6 9 17 4 12"></polyline>
+            </svg>
+          </div>
+        </div>
+        <div class="copy" data-tauri-drag-region>
+          <h1 id="headline">Setting up <em>MailPines.</em></h1>
+          <p id="subtitle">Zero clicks required—downloading, installing shortcuts, and launching your inbox automatically.</p>
+        </div>
+      </div>
+
+      <div class="progress-block">
+        <div class="error-box" id="errorBox">
+          <span id="errorText"></span>
+          <button class="retry-btn" id="retryBtn">Retry</button>
+        </div>
+        <div class="progress-meta">
+          <span class="stage-text" id="stageText">Starting setup…</span>
+          <span class="pct-text" id="pctText">6%</span>
+        </div>
+        <div class="track">
+          <div class="fill" id="barFill"></div>
+        </div>
+        <div class="sub-meta">
+          <span id="bytesText">Connecting to MailPines Releases</span>
+          <span>OS Keychain · Zero bloat</span>
+        </div>
+      </div>
+    </div>
+
+    <script>
+      const { invoke } = window.__TAURI__.core;
+      const { listen } = window.__TAURI__.event;
+      const { getCurrentWindow } = window.__TAURI__.window;
+
+      const shell = document.getElementById("shell");
+      const ver = document.getElementById("ver");
+      const headline = document.getElementById("headline");
+      const subtitle = document.getElementById("subtitle");
+      const stageText = document.getElementById("stageText");
+      const pctText = document.getElementById("pctText");
+      const barFill = document.getElementById("barFill");
+      const bytesText = document.getElementById("bytesText");
+      const errorBox = document.getElementById("errorBox");
+      const errorText = document.getElementById("errorText");
+
+      document.getElementById("closeBtn").addEventListener("click", () => {
+        getCurrentWindow().close();
+      });
+
+      function fmtMB(b) {
+        if (!b || b <= 0) return "";
+        return (b / 1000000).toFixed(1) + " MB";
+      }
+
+      listen("install:progress", (ev) => {
+        const p = ev.payload || {};
+        if (p.version) ver.textContent = p.version;
+        if (p.label) stageText.textContent = p.label;
+        if (typeof p.pct === "number") {
+          pctText.textContent = p.pct + "%";
+          barFill.style.width = Math.max(6, Math.min(100, p.pct)) + "%";
+        }
+        if (p.downloaded > 0 && p.total > 0) {
+          bytesText.textContent = fmtMB(p.downloaded) + " / " + fmtMB(p.total);
+        } else if (p.stage === "installing") {
+          bytesText.textContent = "%LOCALAPPDATA%\\MailPines";
+        } else if (p.stage === "done") {
+          shell.classList.add("done");
+          headline.innerHTML = "All set. <em>Opening…</em>";
+          subtitle.textContent = "MailPines Desktop is installed and ready.";
+          bytesText.textContent = "Closing setup window…";
+        }
+      });
+
+      async function run() {
+        errorBox.classList.remove("show");
+        try {
+          await invoke("start_install");
+        } catch (err) {
+          errorText.textContent = String(err || "Installation failed.");
+          errorBox.classList.add("show");
+        }
+      }
+
+      document.getElementById("retryBtn").addEventListener("click", run);
+      window.addEventListener("DOMContentLoaded", () => {
+        setTimeout(run, 180);
+      });
+    </script>
+  </body>
+</html>

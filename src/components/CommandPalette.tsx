@@ -13,9 +13,12 @@ import {
   Send,
   Star,
   Trash2,
+  Volume2,
+  VolumeX,
 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { api, formatShortTime, senderLabel, UNIFIED_KEY } from "../api";
+import { isSoundEnabled, playSunDrop, setSoundEnabled } from "../sound";
 import type { FolderRole, MailMessage, WorkspaceAddress } from "../types";
 
 interface PaletteItem {
@@ -55,6 +58,7 @@ export function CommandPalette({
   const [query, setQuery] = useState("");
   const [activeIndex, setActiveIndex] = useState(0);
   const [mailHits, setMailHits] = useState<MailMessage[]>([]);
+  const [soundOn, setSoundOn] = useState(() => isSoundEnabled());
 
   useEffect(() => {
     const trimmed = query.trim();
@@ -88,6 +92,22 @@ export function CommandPalette({
         run: () => {
           onClose();
           onCompose();
+        },
+      },
+      {
+        id: "act-sound",
+        group: "Actions",
+        label: soundOn
+          ? "Mute notification sound (Sun Drop)"
+          : "Enable notification sound (Sun Drop)",
+        hint: soundOn ? "On" : "Muted",
+        icon: soundOn ? <Volume2 size={15} /> : <VolumeX size={15} />,
+        run: () => {
+          const next = !soundOn;
+          setSoundEnabled(next);
+          setSoundOn(next);
+          if (next) playSunDrop(0.85, true);
+          onClose();
         },
       },
       {
@@ -234,6 +254,7 @@ export function CommandPalette({
     mailboxes,
     unlockedSet,
     deletedCount,
+    soundOn,
     onClose,
     onCompose,
     onOpenMessage,

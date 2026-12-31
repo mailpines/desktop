@@ -118,7 +118,7 @@ export function LoginView({ initialServer, onSuccess }: LoginViewProps) {
             <img src="/logo-mark.png" alt="MailPines" />
             <span>mailpines</span>
           </div>
-          <span className="login-version">Desktop · v0.1.1</span>
+          <span className="login-version">Desktop · v0.2.0</span>
         </div>
 
         <div className="login-hero-art">
