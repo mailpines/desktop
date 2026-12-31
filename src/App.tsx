@@ -69,9 +69,6 @@ const FOLDERS: { role: FolderRole; label: string; icon: React.ReactNode }[] = [
 ];
 
 export default function App() {
-  const [theme, setTheme] = useState<"dark" | "light">(() =>
-    (localStorage.getItem("mp_theme") as "dark" | "light") || "dark"
-  );
   const [booting, setBooting] = useState(true);
   const [serverUrl, setServerUrl] = useState("https://mailpines.trqsh.uz");
   const [workspace, setWorkspace] = useState<WorkspaceState | null>(null);
@@ -114,9 +111,8 @@ export default function App() {
   );
 
   useEffect(() => {
-    document.documentElement.dataset.theme = theme;
-    localStorage.setItem("mp_theme", theme);
-  }, [theme]);
+    document.documentElement.dataset.theme = "dark";
+  }, []);
 
   const mailboxes = useMemo(
     () => (workspace?.addresses || []).filter((a) => !a.target && a.ready),
@@ -637,8 +633,6 @@ export default function App() {
   return (
     <div className="desktop-root">
       <Titlebar
-        theme={theme}
-        onToggleTheme={() => setTheme((t) => (t === "dark" ? "light" : "dark"))}
         onOpenPalette={() => setPaletteOpen(true)}
         onOpenWorkspace={() => setDrawerTab("mailboxes")}
         onRefresh={() => void syncMailboxFolder(activeMailbox, activeFolder)}
@@ -1219,7 +1213,7 @@ export default function App() {
                         html={selectedMsg.html}
                         text={selectedMsg.text || selectedMsg.preview || ""}
                         clipped={selectedMsg.htmlClipped}
-                        theme={theme}
+                        theme="dark"
                         inlineImage={(cid) => {
                           const att = selectedMsg.attachments?.find(
                             (a) =>
@@ -1373,7 +1367,6 @@ export default function App() {
           <CommandPalette
             mailboxes={mailboxes}
             unlockedSet={unlockedSet}
-            theme={theme}
             deletedCount={workspace.deletedMailboxes?.length || 0}
             onClose={() => setPaletteOpen(false)}
             onCompose={() => openCompose()}
@@ -1393,9 +1386,6 @@ export default function App() {
                 setUnlockTarget(m.mailbox);
               }
             }}
-            onToggleTheme={() =>
-              setTheme((t) => (t === "dark" ? "light" : "dark"))
-            }
             onOpenWorkspace={(tab) => setDrawerTab(tab)}
             onLogout={() => void handleLogout()}
           />

@@ -7,13 +7,11 @@ import {
   Layers,
   LogOut,
   Mail,
-  Moon,
   PenSquare,
   RotateCcw,
   Search,
   Send,
   Star,
-  Sun,
   Trash2,
 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
@@ -32,14 +30,12 @@ interface PaletteItem {
 interface CommandPaletteProps {
   mailboxes: WorkspaceAddress[];
   unlockedSet: Set<string>;
-  theme: "dark" | "light";
   deletedCount: number;
   onClose: () => void;
   onCompose: () => void;
   onSelectMailbox: (mailbox: string) => void;
   onSelectFolder: (folder: FolderRole) => void;
   onOpenMessage: (msg: MailMessage) => void;
-  onToggleTheme: () => void;
   onOpenWorkspace: (tab: "mailboxes" | "domains" | "recovery" | "sessions") => void;
   onLogout: () => void;
 }
@@ -47,14 +43,12 @@ interface CommandPaletteProps {
 export function CommandPalette({
   mailboxes,
   unlockedSet,
-  theme,
   deletedCount,
   onClose,
   onCompose,
   onSelectMailbox,
   onSelectFolder,
   onOpenMessage,
-  onToggleTheme,
   onOpenWorkspace,
   onLogout,
 }: CommandPaletteProps) {
@@ -94,19 +88,6 @@ export function CommandPalette({
         run: () => {
           onClose();
           onCompose();
-        },
-      },
-      {
-        id: "act-theme",
-        group: "Actions",
-        label:
-          theme === "dark"
-            ? "Switch to Warm Paper (Light)"
-            : "Switch to Jet Ink (Dark)",
-        icon: theme === "dark" ? <Sun size={15} /> : <Moon size={15} />,
-        run: () => {
-          onToggleTheme();
-          onClose();
         },
       },
       {
@@ -252,7 +233,6 @@ export function CommandPalette({
     mailHits,
     mailboxes,
     unlockedSet,
-    theme,
     deletedCount,
     onClose,
     onCompose,
@@ -260,7 +240,6 @@ export function CommandPalette({
     onOpenWorkspace,
     onSelectFolder,
     onSelectMailbox,
-    onToggleTheme,
     onLogout,
   ]);
 

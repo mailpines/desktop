@@ -139,6 +139,53 @@ impl MailClient {
         serde_json::from_value(val).map_err(|e| ApiError::new(500, format!("Invalid server response: {}", e)))
     }
 
+    pub async fn get_public_config(&self, server: &str) -> Result<Value, ApiError> {
+        let base = Self::normalize_server(server)?;
+        let resp = self
+            .http
+            .get(format!("{}/api/config", base))
+            .send()
+            .await
+            .map_err(|e| ApiError::new(0, format!("Cannot reach {}: {}", base, e)))?;
+        Self::parse_response(resp).await
+    }
+
+    pub async fn google_start(&self, server: &str, port: u16, nonce: &str) -> Result<String, ApiError> {
+        let base = Self::normalize_server(server)?;
+        let resp = self
+            .http
+            .post(format!("{}/api/desktop/google/start", base))
+            .header("Content-Type", "application/json")
+            .json(&json!({ "port": port, "nonce": nonce }))
+            .send()
+            .await
+            .map_err(|e| ApiError::new(0, format!("Cannot reach {}: {}", base, e)))?;
+        let val = Self::parse_response(resp).await?;
+        val.get("url")
+            .and_then(|v| v.as_str())
+            .map(String::from)
+            .ok_or_else(|| ApiError::new(500, "Server did not return a Google sign-in URL."))
+    }
+
+    pub async fn google_exchange(
+        &self,
+        server: &str,
+        code: &str,
+        nonce: &str,
+    ) -> Result<LoginResponse, ApiError> {
+        let base = Self::normalize_server(server)?;
+        let resp = self
+            .http
+            .post(format!("{}/api/desktop/google/exchange", base))
+            .header("Content-Type", "application/json")
+            .json(&json!({ "code": code, "nonce": nonce }))
+            .send()
+            .await
+            .map_err(|e| ApiError::new(0, format!("Cannot reach {}: {}", base, e)))?;
+        let val = Self::parse_response(resp).await?;
+        serde_json::from_value(val).map_err(|e| ApiError::new(500, format!("Invalid server response: {}", e)))
+    }
+
     pub async fn logout(&self, server: &str, token: &str) {
         let _ = self
             .http
