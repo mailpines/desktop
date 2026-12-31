@@ -30,6 +30,14 @@ export const api = {
   login: (server: string, email: string, password: string, code?: string) =>
     invoke<WorkspaceState>("desktop_login", { server, email, password, code }),
 
+  getServerConfig: (server: string) =>
+    invoke<{ google?: boolean; brand?: string }>("get_server_config", { server }),
+
+  googleLogin: (server: string) =>
+    invoke<WorkspaceState>("desktop_google_login", { server }),
+
+  cancelGoogleLogin: () => invoke<void>("cancel_google_login"),
+
   logout: () => invoke<void>("desktop_logout"),
 
   getState: () => invoke<WorkspaceState>("get_workspace_state"),

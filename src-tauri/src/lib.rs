@@ -7,16 +7,23 @@ use cache::{CachedFolder, CachedMessage, MailCache};
 use client::{ApiError, MailClient};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Emitter, Manager, State};
+use tauri_plugin_opener::OpenerExt;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::TcpListener;
+use tokio::sync::watch;
+use uuid::Uuid;
 use vault::Vault;
 
 pub struct AppState {
     pub vault: Vault,
     pub cache: MailCache,
     pub client: Arc<MailClient>,
+    pub google_cancel: Mutex<Option<watch::Sender<bool>>>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -53,6 +60,154 @@ async fn get_session(state: State<'_, AppState>) -> Result<SessionInfo, ApiError
             authenticated: false,
         })
     }
+}
+
+#[tauri::command]
+async fn get_server_config(
+    state: State<'_, AppState>,
+    server: String,
+) -> Result<Value, ApiError> {
+    state.client.get_public_config(&server).await
+}
+
+#[tauri::command]
+async fn cancel_google_login(state: State<'_, AppState>) -> Result<(), ApiError> {
+    if let Ok(mut guard) = state.google_cancel.lock() {
+        if let Some(tx) = guard.take() {
+            let _ = tx.send(true);
+        }
+    }
+    Ok(())
+}
+
+fn parse_loopback_query(request_line: &str) -> (Option<String>, Option<String>) {
+    let path = request_line.split_whitespace().nth(1).unwrap_or("");
+    let Some((_, query)) = path.split_once('?') else {
+        return (None, None);
+    };
+    let mut code = None;
+    let mut err = None;
+    for pair in query.split('&') {
+        if let Some((k, v)) = pair.split_once('=') {
+            let decoded = urlencoding::decode(v).unwrap_or_default().into_owned();
+            if k == "code" && !decoded.is_empty() {
+                code = Some(decoded);
+            } else if k == "error" && !decoded.is_empty() {
+                err = Some(decoded);
+            }
+        }
+    }
+    (code, err)
+}
+
+fn loopback_html_response(ok: bool, message: &str) -> String {
+    let accent = if ok { "#F6D400" } else { "#FD6502" };
+    let title = if ok {
+        "Signed in to MailPines"
+    } else {
+        "Sign-in paused"
+    };
+    let body = format!(
+        "<!doctype html><html><head><meta charset='utf-8'><title>{title}</title>\
+<style>body{{margin:0;min-height:100vh;display:grid;place-items:center;background:#0d0d0d;color:#f3f2ed;\
+font:15px/1.5 system-ui,-apple-system,sans-serif}}.card{{max-width:420px;padding:32px;border-radius:20px;\
+background:#14161a;border:1px solid #262a34;text-align:center;box-shadow:0 24px 60px rgba(0,0,0,.5)}}\
+.badge{{display:inline-block;padding:6px 14px;border-radius:99px;background:{accent};color:#0d0d0d;\
+font-weight:800;font-size:12px;letter-spacing:.06em;text-transform:uppercase;margin-bottom:16px}}\
+h1{{margin:0 0 10px;font-size:24px;letter-spacing:-.03em}}p{{margin:0;color:#9a9ca4}}</style></head>\
+<body><div class='card'><div class='badge'>MailPines Desktop</div><h1>{title}</h1><p>{message}</p></div>\
+<script>setTimeout(()=>{{try{{window.close()}}catch(e){{}}}},1200)</script></body></html>"
+    );
+    format!(
+        "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+        body.len(),
+        body
+    )
+}
+
+#[tauri::command]
+async fn desktop_google_login(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    server: String,
+) -> Result<Value, ApiError> {
+    let base = MailClient::normalize_server(&server)?;
+    let listener = TcpListener::bind("127.0.0.1:0")
+        .await
+        .map_err(|e| ApiError::new(500, format!("Could not start local sign-in listener: {}", e)))?;
+    let port = listener
+        .local_addr()
+        .map_err(|e| ApiError::new(500, e.to_string()))?
+        .port();
+
+    let nonce = format!("{}{}", Uuid::new_v4().simple(), Uuid::new_v4().simple());
+    let auth_url = state.client.google_start(&base, port, &nonce).await?;
+
+    let (cancel_tx, mut cancel_rx) = watch::channel(false);
+    if let Ok(mut guard) = state.google_cancel.lock() {
+        if let Some(prev) = guard.replace(cancel_tx) {
+            let _ = prev.send(true);
+        }
+    }
+
+    app.opener()
+        .open_url(&auth_url, None::<&str>)
+        .map_err(|e| ApiError::new(500, format!("Could not open system browser: {}", e)))?;
+
+    let wait_result = tokio::select! {
+        _ = cancel_rx.changed() => {
+            Err(ApiError::new(499, "Google sign-in cancelled."))
+        }
+        _ = tokio::time::sleep(Duration::from_secs(180)) => {
+            Err(ApiError::new(408, "Google sign-in timed out. Please try again."))
+        }
+        accepted = async {
+            loop {
+                let (mut stream, _) = listener.accept().await.map_err(|e| ApiError::new(500, e.to_string()))?;
+                let mut buf = [0u8; 4096];
+                let n = stream.read(&mut buf).await.unwrap_or(0);
+                let req_str = String::from_utf8_lossy(&buf[..n]);
+                let first_line = req_str.lines().next().unwrap_or("");
+                if !first_line.contains("/callback") {
+                    let _ = stream.write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").await;
+                    continue;
+                }
+                let (code, err) = parse_loopback_query(first_line);
+                if let Some(msg) = err {
+                    let html = loopback_html_response(false, &msg);
+                    let _ = stream.write_all(html.as_bytes()).await;
+                    return Err(ApiError::new(401, msg));
+                }
+                if let Some(c) = code {
+                    let html = loopback_html_response(true, "You can close this tab and return to MailPines Desktop.");
+                    let _ = stream.write_all(html.as_bytes()).await;
+                    return Ok(c);
+                }
+                let html = loopback_html_response(false, "Missing verification code. Please try again.");
+                let _ = stream.write_all(html.as_bytes()).await;
+                return Err(ApiError::new(401, "Google sign-in did not return a code."));
+            }
+        } => accepted
+    };
+
+    if let Ok(mut guard) = state.google_cancel.lock() {
+        *guard = None;
+    }
+
+    let code = wait_result?;
+    let res = state.client.google_exchange(&base, &code, &nonce).await?;
+    state
+        .vault
+        .save_session(base.clone(), res.token.clone())
+        .map_err(|e| ApiError::new(500, format!("Keychain error: {}", e)))?;
+
+    if let Some(win) = app.get_webview_window("main") {
+        let _ = win.unminimize();
+        let _ = win.show();
+        let _ = win.set_focus();
+    }
+
+    state.client.get_json(&base, &res.token, "/api/state").await
 }
 
 #[tauri::command]
@@ -484,6 +639,7 @@ pub fn run() {
                 vault: Vault::new(),
                 cache,
                 client: Arc::new(MailClient::new()),
+                google_cancel: Mutex::new(None),
             });
 
             // Build native System Tray with quick open, compose, and quit actions.
@@ -540,7 +696,10 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             get_session,
+            get_server_config,
             desktop_login,
+            desktop_google_login,
+            cancel_google_login,
             desktop_logout,
             get_workspace_state,
             list_unlocked_mailboxes,
