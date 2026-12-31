@@ -43,7 +43,20 @@ jobs:
         with:
           tagName: v__VERSION__
           releaseName: "MailPines Desktop v__VERSION__"
-          releaseBody: "Native desktop installers for Windows (.exe / .msi), macOS (.dmg), and Linux (.AppImage / .deb)."
+          releaseBody: "Native desktop installers for Windows (Zero-Click MailPines-Setup.exe & .msi), macOS (.dmg), and Linux (.AppImage / .deb)."
           releaseDraft: false
           prerelease: false
           args: ${{ matrix.args }}
+      - name: Build zero-click animated Windows installer & upload portable binary
+        if: matrix.platform == 'windows-latest'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: pwsh
+        run: |
+          Push-Location installer/src-tauri
+          cargo build --release
+          Pop-Location
+          Copy-Item "src-tauri/target/release/mailpines-desktop.exe" "MailPines-windows-x64.exe"
+          Copy-Item "installer/src-tauri/target/release/mailpines-installer.exe" "MailPines-Setup.exe"
+          $tag = if ("${{ github.ref_type }}" -eq "tag") { "${{ github.ref_name }}" } else { "v" + (Get-Content package.json | ConvertFrom-Json).version }
+          gh release upload $tag "MailPines-windows-x64.exe" "MailPines-Setup.exe" --clobber

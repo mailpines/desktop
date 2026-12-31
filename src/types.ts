@@ -132,6 +132,24 @@ export interface ToastItem {
   detail?: string;
 }
 
+export interface UpdateInfo {
+  version: string;
+  currentVersion: string;
+  downloadUrl: string;
+  releaseUrl: string;
+  size: number;
+  notes: string;
+  canSelfReplace: boolean;
+}
+
+export interface UpdateProgress {
+  stage: "downloading" | "installing";
+  pct: number;
+  downloaded: number;
+  total: number;
+  version: string;
+}
+
 export type FolderRole =
   | "inbox"
   | "starred"

@@ -1,6 +1,6 @@
 [package]
 name = "mailpines-desktop"
-version = "0.1.1"
+version = "0.2.0"
 description = "Fast native desktop email client for MailPines workspaces"
 authors = ["MailPines"]
 license = "MIT"

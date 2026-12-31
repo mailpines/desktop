@@ -1,5 +1,6 @@
 mod cache;
 mod client;
+mod updater;
 mod vault;
 
 use base64::Engine as _;
@@ -21,9 +22,32 @@ use vault::Vault;
 
 pub struct AppState {
     pub vault: Vault,
-    pub cache: MailCache,
+    pub cache: Arc<MailCache>,
     pub client: Arc<MailClient>,
     pub google_cancel: Mutex<Option<watch::Sender<bool>>>,
+}
+
+fn start_watchers_for_state(app: &AppHandle, state: &AppState, server: &str, token: &str, val: &Value) {
+    if let Some(addrs) = val.get("addresses").and_then(|v| v.as_array()) {
+        for item in addrs {
+            let is_mailbox = item.get("target").map(|t| t.is_null()).unwrap_or(true);
+            let ready = item.get("ready").and_then(|r| r.as_bool()).unwrap_or(false);
+            if is_mailbox && ready {
+                if let Some(email) = item.get("address").and_then(|a| a.as_str()) {
+                    if let Some(pw) = state.vault.get_mailbox_password(email) {
+                        state.client.ensure_sse_watcher(
+                            app.clone(),
+                            Arc::clone(&state.cache),
+                            server.to_string(),
+                            token.to_string(),
+                            email.to_string(),
+                            pw,
+                        );
+                    }
+                }
+            }
+        }
+    }
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -207,11 +231,14 @@ async fn desktop_google_login(
         let _ = win.set_focus();
     }
 
-    state.client.get_json(&base, &res.token, "/api/state").await
+    let val = state.client.get_json(&base, &res.token, "/api/state").await?;
+    start_watchers_for_state(&app, &state, &base, &res.token, &val);
+    Ok(val)
 }
 
 #[tauri::command]
 async fn desktop_login(
+    app: AppHandle,
     state: State<'_, AppState>,
     server: String,
     email: String,
@@ -227,7 +254,9 @@ async fn desktop_login(
         .vault
         .save_session(base.clone(), res.token.clone())
         .map_err(|e| ApiError::new(500, format!("Keychain error: {}", e)))?;
-    state.client.get_json(&base, &res.token, "/api/state").await
+    let val = state.client.get_json(&base, &res.token, "/api/state").await?;
+    start_watchers_for_state(&app, &state, &base, &res.token, &val);
+    Ok(val)
 }
 
 #[tauri::command]
@@ -255,27 +284,7 @@ async fn get_workspace_state(
         return Err(ApiError::new(401, "Session expired. Sign in again."));
     }
 
-    // Automatically start background SSE watchers for every mailbox already
-    // unlocked in OS Keychain.
-    if let Some(addrs) = val.get("addresses").and_then(|v| v.as_array()) {
-        for item in addrs {
-            let is_mailbox = item.get("target").map(|t| t.is_null()).unwrap_or(true);
-            let ready = item.get("ready").and_then(|r| r.as_bool()).unwrap_or(false);
-            if is_mailbox && ready {
-                if let Some(email) = item.get("address").and_then(|a| a.as_str()) {
-                    if let Some(pw) = state.vault.get_mailbox_password(email) {
-                        state.client.ensure_sse_watcher(
-                            app.clone(),
-                            server.clone(),
-                            token.clone(),
-                            email.to_string(),
-                            pw,
-                        );
-                    }
-                }
-            }
-        }
-    }
+    start_watchers_for_state(&app, &state, &server, &token, &val);
     Ok(val)
 }
 
@@ -322,9 +331,14 @@ async fn unlock_mailbox(
     if let Some(messages) = res.get("messages").and_then(|v| v.as_array()) {
         let _ = state.cache.upsert_messages(&mb, messages);
     }
-    state
-        .client
-        .ensure_sse_watcher(app, server, token, mb, password);
+    state.client.ensure_sse_watcher(
+        app,
+        Arc::clone(&state.cache),
+        server,
+        token,
+        mb,
+        password,
+    );
     Ok(res)
 }
 
@@ -611,6 +625,20 @@ async fn workspace_api(
 }
 
 #[tauri::command]
+async fn check_for_update() -> Result<Option<updater::UpdateInfo>, ApiError> {
+    updater::check_latest_release().await
+}
+
+#[tauri::command]
+async fn install_update(
+    app: AppHandle,
+    download_url: String,
+    version: String,
+) -> Result<(), ApiError> {
+    updater::download_and_apply_update(app, download_url, version).await
+}
+
+#[tauri::command]
 async fn update_tray_unread(app: AppHandle, unread: i64) -> Result<(), ApiError> {
     if let Some(tray) = app.tray_by_id("main-tray") {
         let tip = if unread > 0 {
@@ -633,14 +661,18 @@ pub fn run() {
                 .path()
                 .app_data_dir()
                 .expect("failed to resolve app data dir");
-            let cache = MailCache::open(&data_dir.join("mailpines_cache.db"))
-                .expect("failed to initialize local SQLite cache");
+            let cache = Arc::new(
+                MailCache::open(&data_dir.join("mailpines_cache.db"))
+                    .expect("failed to initialize local SQLite cache"),
+            );
             app.manage(AppState {
                 vault: Vault::new(),
                 cache,
                 client: Arc::new(MailClient::new()),
                 google_cancel: Mutex::new(None),
             });
+
+            updater::spawn_background_update_checker(app.handle().clone());
 
             // Build native System Tray with quick open, compose, and quit actions.
             let open_item = MenuItem::with_id(app, "open", "Open MailPines", true, None::<&str>)?;
@@ -715,6 +747,8 @@ pub fn run() {
             mail_download_base64,
             save_attachment_to_path,
             workspace_api,
+            check_for_update,
+            install_update,
             update_tray_unread,
         ])
         .run(tauri::generate_context!())

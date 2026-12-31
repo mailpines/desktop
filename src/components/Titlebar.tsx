@@ -6,7 +6,6 @@ import {
   Maximize2,
   Minimize2,
   Minus,
-  RefreshCw,
   ShieldCheck,
   X,
 } from "lucide-react";
@@ -15,8 +14,6 @@ import { useEffect, useState } from "react";
 interface TitlebarProps {
   onOpenPalette: () => void;
   onOpenWorkspace: () => void;
-  onRefresh: () => void;
-  syncing: boolean;
   sseConnected: boolean;
   authenticated: boolean;
   closeToTray: boolean;
@@ -26,8 +23,6 @@ interface TitlebarProps {
 export function Titlebar({
   onOpenPalette,
   onOpenWorkspace,
-  onRefresh,
-  syncing,
   sseConnected,
   authenticated,
   closeToTray,
@@ -130,26 +125,19 @@ export function Titlebar({
       <div className="titlebar-right">
         {authenticated && (
           <div className="tb-action-pill">
-            <motion.button
-              type="button"
-              className="tb-icon-btn tb-live-btn"
-              onClick={onRefresh}
-              whileHover={{ scale: 1.06 }}
-              whileTap={{ scale: 0.93 }}
+            <span
+              className="tb-live-status"
               title={
                 sseConnected
-                  ? "Live push connected — click to sync now"
-                  : "Sync now"
+                  ? "Real-time mail push active"
+                  : "Reconnecting real-time push…"
               }
             >
               <span
                 className={`live-dot ${sseConnected ? "live-on" : "live-off"}`}
               />
-              <RefreshCw
-                size={13.5}
-                className={syncing ? "spin-icon" : undefined}
-              />
-            </motion.button>
+              <span>{sseConnected ? "Live" : "Syncing"}</span>
+            </span>
             <motion.button
               type="button"
               className="tb-icon-btn"

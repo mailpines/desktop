@@ -129,6 +129,11 @@ export const api = {
     body?: Record<string, unknown>
   ) => invoke<T>("workspace_api", { method, path, body }),
 
+  checkForUpdate: () => invoke<import("./types").UpdateInfo | null>("check_for_update"),
+
+  installUpdate: (downloadUrl: string, version: string) =>
+    invoke<void>("install_update", { downloadUrl, version }),
+
   updateTrayUnread: (unread: number) =>
     invoke<void>("update_tray_unread", { unread }),
 };
